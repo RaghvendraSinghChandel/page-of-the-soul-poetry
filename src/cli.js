@@ -94,7 +94,8 @@ async function main() {
       logger.warn("A post already went out today (max one a day); not publishing. Use --force to override.", { post: today.id });
       return 0;
     }
-    await publishNext({ config, logger });
+    // A voice Reel when one is ready (oldest first), else a carousel, as on the daily slot.
+    await publishNext({ config, logger, format: "reel" });
     return 0;
   }
 

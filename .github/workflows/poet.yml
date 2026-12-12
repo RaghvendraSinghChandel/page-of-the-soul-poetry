@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "tick = publish the daily 21:30 IST Reel if it is due (max one post a day); generate = write drafts now; publish-now = publish the oldest draft immediately; refresh-token = renew the Instagram token now; check = verify settings and the Instagram account (publishes nothing)"
+        description: "tick = publish the daily 21:30 IST Reel if it is due (max one post a day); generate = write drafts now; publish-now = publish the oldest ready Reel (or else a carousel) immediately; refresh-token = renew the Instagram token now; check = verify settings and the Instagram account (publishes nothing)"
         type: choice
         options: [tick, generate, publish-now, refresh-token, check]
         default: tick
