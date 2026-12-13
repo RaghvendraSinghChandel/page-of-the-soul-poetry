@@ -18,7 +18,7 @@ Instagram page **page_of_the__soul** ke liye har din **sirf 1 post (Reel)** apne
 ```mermaid
 flowchart LR
   subgraph GH["GitHub (cloud, hamesha on)"]
-    CRON["cron-job.org<br/>18:40<br/>(+ 19:05, 19:30 backups)"] --> WF["GitHub Actions<br/>.github/workflows/poet.yml"]
+    CRON["cron-job.org<br/>18:40"] --> WF["GitHub Actions<br/>.github/workflows/poet.yml"]
     WF -->|naye drafts likhta hai| STATE[("poet-state branch<br/>history.json · drafts ki slides<br/>encrypted token")]
     STATE --> WF
     VOICE[("poet-voice branch<br/>voice/&lt;post&gt;/reel.mp4")] --> WF
@@ -59,7 +59,7 @@ Yahi flow shabdon mein:
 
 Ye sab **GitHub Actions** par chalta hai, Mac ki zaroorat nahi:
 
-1. **18:40 IST:** cron-job.org GitHub ko `workflow_dispatch` bhejta hai (`mode=tick`). Saath mein 19:05 aur 19:30 par backup triggers bhi aate hain.
+1. **18:40 IST:** cron-job.org GitHub ko `workflow_dispatch` bhejta hai (`mode=tick`).
 2. **Workflow ke shuru ke steps** (`.github/workflows/poet.yml`):
    - code checkout aur `npm ci`;
    - `poet-state` branch se `history.json` aur drafts ki slides laana;
@@ -74,7 +74,7 @@ Ye sab **GitHub Actions** par chalta hai, Mac ki zaroorat nahi:
    - `history.json` mein post `published` (format `reel`, permalink) aur slot `published` likha jaata hai.
 4. **Phir:** queue 15 se kam ho toh naye drafts likhe jaate hain. Hafte mein ek baar Instagram token renew hota hai. Aakhir mein state `poet-state` par save hoti hai.
 5. **Agar koi Reel taiyaar nahi:** usi slot par sabse purane draft ka carousel jaata hai.
-6. **Agar run fail ho jaaye:** 19:05 / 19:30 ke backup runs dobara koshish karte hain. Ek slot kabhi do baar post nahi hota, kyunki har slot ka status history mein darj hota hai.
+6. **Agar run fail ho jaaye:** koi backup run nahi hai (yahi chuna gaya hai); us din post nahi jaati, agle din 19:00 par phir se. Ek slot kabhi do baar post nahi hota, kyunki har slot ka status history mein darj hota hai.
 
 ---
 
@@ -104,7 +104,7 @@ Ye sab **GitHub Actions** par chalta hai, Mac ki zaroorat nahi:
 ### GitHub Actions
 | File | Kaam |
 |---|---|
-| `.github/workflows/poet.yml` | Poora cloud pipeline. Modes: `tick` (jo slot due hai woh post), `generate` (drafts likho), `publish-now`, `refresh-token`, `check`. State load/save, token decrypt/encrypt, GitHub ke backup crons. |
+| `.github/workflows/poet.yml` | Poora cloud pipeline. Modes: `tick` (jo slot due hai woh post), `generate` (drafts likho), `publish-now`, `refresh-token`, `check`. `morning` (subah ki report). State load/save, token decrypt/encrypt. Koi GitHub schedule nahi: sirf cron-job.org. |
 
 ### `src/`: main logic
 | File | Kaam |
@@ -139,7 +139,7 @@ Ye sab **GitHub Actions** par chalta hai, Mac ki zaroorat nahi:
 | `voice-worker.mjs` | **Mac ka worker.** Queue padhta hai, har Reel draft ke liye awaaz, photos, effects aur dhun jod kar Reel banata hai, aur `poet-voice` par push karta hai. Ek baar mein ek hi worker chalta hai (lock), aur battery 40% se kam ho toh rukta hai. |
 | `voice/speak.py` | AI4Bharat **IndicF5** (MIT license) se aapki awaaz mein kavita bulwata hai, Mac GPU (MPS) par. Har line ka time JSON mein deta hai, taaki text awaaz ke saath sync ho. |
 | `install-launchd.sh` | Mac par voice worker ko launchd mein lagata hai (login par + har 30 min). Purane Mac publishing agents hata deta hai. |
-| `setup-cronjobs.js` | cron-job.org par 9 triggers banata/update karta hai (har slot ke liye ek main aur do backup). |
+| `setup-cronjobs.js` | cron-job.org par 2 triggers banata/update karta hai: 18:40 (19:00 ki Reel) aur 08:00 (morning report). Koi backup nahi. |
 
 ### Baaki
 | File | Kaam |
@@ -206,7 +206,7 @@ Ye sab **GitHub Actions** par chalta hai, Mac ki zaroorat nahi:
 
 - **Reels ke liye Mac zaroori hai.** Ek Reel ~14 minute mein banti hai (Mac GPU). Mac ~5 din se zyada band rahe toh Reel slots par carousel jaata hai.
 - **Awaaz AI clone hai.** Kabhi-kabhi koi shabd ajeeb bola ja sakta hai. Behtar reference recording se awaaz behtar hoti hai.
-- **cron-job.org par nirbharta hai.** Woh band ho toh GitHub ke apne backup crons chalte hain, lekin woh late ho sakte hain.
+- **cron-job.org par nirbharta hai.** Woh band ho ya run fail ho, toh us din post nahi jaati (koi backup nahi).
 - **Instagram token:** har hafte apne aap renew hota hai. Agar 60 din tak koi run hi na chale, toh naya token daalna padega.
 - **Instagram API se post delete nahi hoti.** Galat post app se hatani padti hai.
 

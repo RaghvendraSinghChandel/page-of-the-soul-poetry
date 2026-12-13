@@ -8,14 +8,8 @@ on:
         type: choice
         options: [tick, morning, generate, publish-now, refresh-token, check]
         default: tick
-  schedule:
-    # All times UTC (IST = UTC + 5:30). The primary trigger is cron-job.org (npm run cron:setup), which starts
-    # runs within seconds; GitHub's own schedule is often late by up to hours, so these are only a fallback.
-    # A run starts early, gets the Reel ready, then publishes exactly at 19:00 IST: one post a day.
-    # Every run is idempotent (state/history.json records each slot and refuses a 2nd post the same day).
-    - cron: "5 13 * * *"    # 18:35 IST  fallback for the 19:00 Reel
-    - cron: "40 13 * * *"   # 19:10 IST  fallback for the 19:00 Reel
-    - cron: "45 2 * * *"    # 08:15 IST  fallback for the morning report
+  # No schedule here: cron-job.org starts the 18:40 run (posts exactly at 19:00 IST) and the 08:00 morning
+  # report. No backup runs, by the owner's choice.
 
 permissions:
   contents: write   # save history, drafts and the encrypted token to the poet-state branch
@@ -31,7 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 75
     env:
-      MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || (github.event.schedule == '45 2 * * *' && 'morning' || 'tick') }}
+      MODE: ${{ inputs.mode || 'tick' }}
       STATE_BRANCH: poet-state
       STATE_DIR: state
       OUTPUT_DIR: output

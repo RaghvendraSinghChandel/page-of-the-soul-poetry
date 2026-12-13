@@ -18,13 +18,12 @@ const repo = process.env.GITHUB_REPOSITORY || "RaghvendraSinghChandel/page-of-th
 const dryRun = process.argv.includes("--dry-run");
 
 // IST trigger times: each main run starts ~20 min before its slot (setup, and a fresh draft if none is waiting),
-// gets the post ready, then publishes exactly on time; the backups catch a failed or dropped run.
-// One Reel a day at 19:00 (voice), and the morning report at 08:00. Jobs from an older schedule are deleted
+// gets the post ready, then publishes exactly on time.
+// One Reel a day at 19:00 (voice), and the morning report at 08:00; no backup triggers (the owner's choice).
+// Jobs from an older schedule are deleted
 // by step 2 below.
 const TRIGGERS = [
   { title: "19:00 Reel – main", hour: 18, minute: 40 },
-  { title: "19:00 Reel – backup", hour: 19, minute: 5 },
-  { title: "19:00 Reel – backup 2", hour: 19, minute: 30 },
   { title: "08:00 Morning report", hour: 8, minute: 0, mode: "morning" },
 ];
 
