@@ -4,7 +4,8 @@ import { displayLine } from "./render.js";
 import { JobError } from "./util.js";
 
 // The voice Reel's script: what is recited on each slide, at what pace, with which pauses.
-//   cover   – the couplet (Devanagari, as printed), or the title (slower, stronger) and the hook
+//   cover   – the couplet (Devanagari, as printed), or the title (slower, stronger) and the hook; a post with a
+//             story says the story there instead of the hook, line by line, like someone telling it softly
 //   bhavarth – its meaning, when the post has a couplet
 //   poem    – the title (if not said yet), then the poem like recited shers: a short pause inside a pair,
 //             a longer one between pairs and stanzas, and the last line once more, slower
@@ -19,7 +20,8 @@ export const keptForCarousel = post => parseInt(crypto.createHash("sha1").update
 
 /** Changes when any recited text changes, so a voice Reel is never used for an edited post. */
 export function voiceTextHash(post) {
-  const text = JSON.stringify([post.title, post.hook, post.bhavarth, post.poem, post.couplet?.lines || null]);
+  // posts without a story keep the hash they always had
+  const text = JSON.stringify([post.title, post.hook, post.bhavarth, post.poem, post.couplet?.lines || null, ...(post.story?.length ? [post.story] : [])]);
   return crypto.createHash("sha1").update(text).digest("hex").slice(0, 16);
 }
 
@@ -28,10 +30,12 @@ export const OUTRO = [
   { text: "और ऐसी ही कविताओं के लिए, पेज ऑफ़ द सोल को फ़ॉलो कीजिए!", speed: 1.12, pause: 0.6, gain: 1.5 },
 ];
 
-/** deva: { title, hook, bhavarth, poem[] } in Devanagari. Returns { segments, slides, outroSlide }. */
+/** deva: { title, hook, bhavarth, story[], poem[] } in Devanagari. Returns { segments, slides, outroSlide }. */
 export function buildVoiceScript(post, deva) {
   const segments = [];
   const say = (slide, text, speed, pause, gain = 0) => segments.push({ slide, text, speed, pause, gain });
+  const story = post.story?.length ? deva.story || [] : [];
+  const tell = slide => story.forEach((line, i) => say(slide, line, 0.86, i === story.length - 1 ? 1.5 : 0.7));
   let slide = 1;
   if (post.couplet) {
     const lines = post.couplet.lines.map(displayLine);
@@ -39,9 +43,11 @@ export function buildVoiceScript(post, deva) {
     say(++slide, deva.bhavarth, 0.86, 1.3);
     slide++;
     say(slide, `${deva.title}।`, 0.76, 1.1, 2.5);
+    tell(slide);
   } else {
     say(slide, `${deva.title}।`, 0.76, 1.1, 2.5);
-    say(slide, deva.hook, 0.84, 1.4);
+    if (story.length) tell(slide);
+    else say(slide, deva.hook, 0.84, 1.4);
     slide++;
   }
   const poem = deva.poem;
@@ -63,9 +69,10 @@ const DEVA_SCHEMA = {
     title: { type: "string" },
     hook: { type: "string" },
     bhavarth: { type: "string" },
+    story: { type: "array", items: { type: "string" } },
     poem: { type: "array", items: { type: "string" } },
   },
-  required: ["title", "hook", "bhavarth", "poem"],
+  required: ["title", "hook", "bhavarth", "story", "poem"],
 };
 
 /** The post's Roman Hinglish, written in Devanagari word for word (Gemini), checked line for line. */
@@ -75,11 +82,13 @@ export async function toDevanagari({ gemini, post }) {
     "- Har shabd wahi rakho, koi shabd na badlo, na jodo, na hatao. Sirf lipi badlo.",
     "- Urdu shabdon mein nukta lagao (waqt → वक़्त, zindagi → ज़िंदगी, khud → ख़ुद).",
     "- Comma aur full stop wahi rakho; full stop ko । likho.",
-    "- poem mein utni hi lines rakho jitni di gayi hain.",
-    JSON.stringify({ title: post.title, hook: post.hook || "", bhavarth: post.bhavarth || "", poem: post.poem }, null, 2),
+    "- poem aur story mein utni hi lines rakho jitni di gayi hain.",
+    "- English ke shabd bhi Devanagari mein likho (office → ऑफ़िस, phone → फ़ोन, laptop → लैपटॉप); koi Roman akshar na bache.",
+    JSON.stringify({ title: post.title, hook: post.hook || "", bhavarth: post.bhavarth || "", story: post.story || [], poem: post.poem }, null, 2),
   ].join("\n");
   const deva = await gemini.json({ system: "Tum ek saavdhan Hindi lipyantaran (transliteration) sahayak ho.", prompt, schema: DEVA_SCHEMA, maxTokens: 2000 });
-  const fields = [deva.title, ...(post.hook ? [deva.hook] : []), ...(post.bhavarth ? [deva.bhavarth] : []), ...(deva.poem || [])];
+  const fields = [deva.title, ...(post.hook ? [deva.hook] : []), ...(post.bhavarth ? [deva.bhavarth] : []), ...(deva.poem || []), ...(post.story?.length ? deva.story || [] : [])];
+  if ((post.story || []).length !== (post.story?.length ? (deva.story || []).length : 0)) throw new JobError(`Devanagari story has ${deva.story?.length} lines, expected ${post.story.length}`, { kind: "retryable" });
   if ((deva.poem || []).length !== post.poem.length) throw new JobError(`Devanagari poem has ${deva.poem?.length} lines, expected ${post.poem.length}`, { kind: "retryable" });
   if (fields.some(f => !/[ऀ-ॿ]/.test(f || "") || /[A-Za-z]{2,}/.test(f || ""))) throw new JobError("Devanagari text still has Roman words", { kind: "retryable" });
   return deva;

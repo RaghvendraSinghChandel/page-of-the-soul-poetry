@@ -5,11 +5,13 @@ import { createGemini } from "./gemini.js";
 import { createHistory } from "./history.js";
 import { createInstagram } from "./instagramPublisher.js";
 import { safeErrorText } from "./logger.js";
-import { createMediaHost, createVoiceReels, validatePublicMedia } from "./mediaHost.js";
+import { createDatedReels, createMediaHost, createVoiceReels, validatePublicMedia } from "./mediaHost.js";
 import { audioName, voiceCredit } from "./music.js";
 import { SIZE, buildSlides, displayLine, formPhrase, launchBrowser, renderJpeg } from "./render.js";
 import { loadCorpus } from "./sources.js";
 import { pickCategories } from "./themes.js";
+import { findIdeas } from "./storyScout.js";
+import { fetchTrends } from "./trends.js";
 import { planSlots } from "./slots.js";
 import { CATEGORY_MOOD, songById, songLine, songsFor } from "./songs.js";
 import { keptForCarousel as defaultKeptForCarousel } from "./voice.js";
@@ -77,7 +79,7 @@ ${
     : `- Is post mein koi classical quote nahi hai. Poori rachna **Mool Rachna — ${brand}** hai.`
 }
 
-## C. Kavita — Mool Rachna — ${brand}${c ? ` (prerna: ${formPhrase({ form: c.form, poet: { roman: c.poetRoman } })})` : ""}
+${post.idea ? `## Kahani ka idea (story scout)\n- **Trend:** ${post.idea.trend}  ·  **Abhi kyun:** ${post.idea.whyNow}\n- **Kirdaar:** ${post.idea.character}\n\n` : ""}${post.story?.length ? `## Kahani\n${post.story.map(line => `> ${line}`).join("\n")}\n\n` : ""}## C. Kavita — Mool Rachna — ${brand}${c ? ` (prerna: ${formPhrase({ form: c.form, poet: { roman: c.poetRoman } })})` : ""}
 **${post.title}**
 
 ${post.poem.map(line => `> ${line}`).join("\n")}
@@ -106,6 +108,9 @@ export async function generate({ config, logger, count = config.postsPerRun, now
   const corpus = deps.corpus || (await loadCorpus({ userAgent: `PoetryPageBot/1.0 (${config.botContact})`, logger }));
   const used = new Set(recent.map(p => p.couplet?.id).filter(Boolean));
   const sameDay = recent.filter(p => p.date === date).length;
+  // The story scout turns today's trends, the season and this week's mood into one story idea per category.
+  const trends = deps.trends || (await fetchTrends({ logger }));
+  const ideas = deps.ideas || (await findIdeas({ gemini, categories, recent, trends, date, logger }));
 
   const browser = deps.browser || (await launchBrowser({ chromiumPath: config.chromiumPath }));
   const made = [];
@@ -121,7 +126,7 @@ export async function generate({ config, logger, count = config.postsPerRun, now
         const fresh = unused.filter(c => !runPoets.has(c.source.poet.roman));
         const byPoet = Map.groupBy(fresh.length ? fresh : unused, c => c.source.poet.roman);
         const candidates = shuffle([...byPoet.values()].flatMap(group => shuffle(group, random).slice(0, 25)), random);
-        const draft = await writePost({ gemini, brand: config.brandName, category, candidates, recent, runTopics, maxAttempts: config.jobMaxAttempts, logger: log });
+        const draft = await writePost({ gemini, brand: config.brandName, category, candidates, recent, runTopics, maxAttempts: config.jobMaxAttempts, logger: log, idea: ideas.get(category.id) || null });
         const c = draft.couplet;
         if (c) used.add(c.id);
         runTopics.push(draft.topic);
@@ -143,6 +148,8 @@ export async function generate({ config, logger, count = config.postsPerRun, now
           audienceConnect: draft.audienceConnect,
           title: draft.title,
           hook: draft.hook,
+          story: draft.story,
+          idea: draft.idea || null,
           poem: draft.poem,
           bhavarth: draft.bhavarth,
           caption: draft.caption,
@@ -208,8 +215,10 @@ export async function rerenderDrafts({ config, logger, deps = {} }) {
  * is ready, the slot falls back to a carousel so nothing is missed. format "carousel": the oldest draft
  * that has no voice Reel (those are kept for the Reel slots), or else the oldest draft.
  * publishAt (Date): get the container ready first, then wait and publish at that moment.
+ * date (YYYY-MM-DD): for a Reel slot, a ready-made Reel for that date (REELS_BRANCH, music already in it)
+ * is posted before any draft.
  */
-export async function publishNext({ config, logger, publishAt, format = "carousel", deps = {} }) {
+export async function publishNext({ config, logger, publishAt, format = "carousel", date = "", deps = {} }) {
   const keptForCarousel = deps.keptForCarousel || defaultKeptForCarousel;
   if (!config.publishEnabled) {
     logger.info("PUBLISH_TO_INSTAGRAM is false: drafts only, nothing published.");
@@ -236,17 +245,40 @@ export async function publishNext({ config, logger, publishAt, format = "carouse
     }
   }
 
-  const drafts = history.load().filter(p => p.status === "draft");
-  if (!drafts.length) {
+  // A ready-made Reel for this date comes first; it is recorded in history as reel-<date>.
+  let dated = null;
+  if (format === "reel" && date && config.reelsEnabled) {
+    dated = await (deps.datedReels || createDatedReels(config)).find(date).catch(error => (logger.warn("Dated Reel lookup failed; using the drafts", { date, error }), null));
+  }
+  if (dated) {
+    const id = `reel-${date}`;
+    const known = history.load().find(p => p.id === id);
+    if (known?.status === "published") {
+      logger.info("The Reel for this date is already published", { post: id });
+      return known;
+    }
+    if (!known) {
+      const m = dated.meta;
+      history.add({ id, date, createdAt: new Date().toISOString(), status: "draft", dated: true, category: m.category || "", topic: m.topic || "", title: m.title || "", poem: m.poem || [], caption: m.caption, hashtags: m.hashtags || [], mood: m.mood || "", music: m.music || null, slides: [] });
+    } else if (known.status !== "draft") {
+      history.update(id, { status: "draft" });
+    }
+  }
+
+  // Dated Reels have no slides, so they are never picked as an ordinary draft.
+  const drafts = history.load().filter(p => p.status === "draft" && !p.dated);
+  if (!drafts.length && !dated) {
     logger.info("No draft waiting to be published.");
     return null;
   }
   const voices = deps.voiceReels || createVoiceReels(config);
   const voiceFor = async post => (config.reelsEnabled ? voices.find(post).catch(error => (logger.warn("Voice Reel lookup failed", { post: post.id, error }), null)) : null);
 
-  let post = null;
+  let post = dated ? history.load().find(p => p.id === `reel-${date}`) : null;
   let voice = null;
-  if (format === "reel") {
+  if (dated) {
+    // nothing to choose
+  } else if (format === "reel") {
     for (const candidate of drafts) if ((voice = await voiceFor(candidate))) { post = candidate; break; }
     if (!post) logger.warn("No voice Reel ready (the Mac makes them); this slot posts a carousel instead");
   } else {
@@ -255,7 +287,7 @@ export async function publishNext({ config, logger, publishAt, format = "carouse
     if (!post) for (const candidate of drafts) if (!(await voiceFor(candidate))) { post = candidate; break; }
   }
   post ??= drafts[0];
-  const as = voice ? "reel" : "carousel";
+  const as = voice || dated ? "reel" : "carousel";
   const log = logger.child({ post: post.id, as });
   const host = deps.mediaHost || createMediaHost(config, { logger: log });
   const hosted = [];
@@ -266,9 +298,12 @@ export async function publishNext({ config, logger, publishAt, format = "carouse
       log.warn("Instagram API publishing limit reached; trying again next run", limit);
       return null;
     }
-    post = ensureSong(post, { history });
+    if (!dated) post = ensureSong(post, { history });
     let containerId;
-    if (voice) {
+    if (dated) {
+      containerId = await ig.createReel({ videoUrl: dated.url, caption: dated.meta.caption, audioName: dated.meta.audioName || "" });
+      await ig.waitForContainer(containerId, { timeoutMs: 600000, intervalMs: 8000 });
+    } else if (voice) {
       containerId = await ig.createReel({ videoUrl: voice.url, caption: fullCaption(post, config.brandName, { reel: true }), audioName: audioName(config.brandName, { voice: true }) });
       await ig.waitForContainer(containerId, { timeoutMs: 600000, intervalMs: 8000 });
     } else {
@@ -382,7 +417,7 @@ async function runSlot(slot, { config, logger, history, deps }) {
       log.warn("No draft waiting for this slot; writing one now");
       await generate({ config, logger: log, count: 1, deps: { ...deps, history } });
     }
-    const post = await publishNext({ config, logger: log, publishAt: slot.at, format: slot.format, deps: { ...deps, history } });
+    const post = await publishNext({ config, logger: log, publishAt: slot.at, format: slot.format, date: slot.date, deps: { ...deps, history } });
     if (post?.status !== "published") {
       history.updateSlot(slot.key, { status: "pending", lastError: "nothing published (no draft, or the API limit was reached)" });
       return "pending";

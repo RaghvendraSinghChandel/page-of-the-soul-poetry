@@ -30,7 +30,14 @@ const WORK = path.join(ROOT, ".voice-work");
 const PYTHON = path.join(ROOT, ".voice-env", "bin", "python");
 const REF_AUDIO = path.join(ROOT, "assets", "voice", "reference.wav");
 const REF_TEXT = path.join(ROOT, "assets", "voice", "reference.txt");
-const POLISH = "highpass=f=75,afftdn=nr=8:nf=-50,deesser=i=0.4,equalizer=f=250:t=q:w=1:g=-1.5,equalizer=f=3200:t=q:w=1.2:g=2.5,acompressor=threshold=-20dB:ratio=2.5:attack=8:release=150:makeup=2,aecho=0.9:0.5:35|65:0.10|0.06,loudnorm=I=-15:TP=-1.5:LRA=7";
+// The narrator voice recites slowly; PACE speeds every line up and PAUSES shortens the gaps, so a Reel
+// lands near 1.5 min instead of 2+. Changing either remakes the Reels (meta.pace).
+const PACE = 1.25;
+const PAUSES = 0.7;
+const paceTag = `${PACE}x${PAUSES}`;
+// The narrator reference is a clean studio-quality voice: no noise reduction or echo (they blurred the
+// words), only light tone shaping so the poem stays clear over the music bed.
+const POLISH = "highpass=f=75,deesser=i=0.3,equalizer=f=250:t=q:w=1:g=-1,equalizer=f=3200:t=q:w=1.2:g=2,acompressor=threshold=-20dB:ratio=2:attack=8:release=150:makeup=2,loudnorm=I=-15:TP=-1.5:LRA=7";
 const LEAD = 0.6; // reel.js starts a recitation after this breath
 
 const config = loadConfig();
@@ -103,7 +110,8 @@ function cinematicTimeline(post, timings, script) {
   const cards = textCards({ ...post, brand: config.brandName }).map(c => ({ ...c, from: segs[c.from].start, to: c.to === segs.length - 1 ? total : segs[c.to].end }));
   const at = i => segs[i].start - 0.2;
   const poemSlide = script.segments.findIndex(x => x.slide === script.slides);
-  const firstPoem = poemSlide + (post.couplet ? 1 : 0); // a couplet post says the title first on that slide
+  // a couplet post says the title (and its story) first on that slide
+  const firstPoem = poemSlide + (post.couplet ? 1 + (post.story?.length || 0) : 0);
   const half = firstPoem + Math.ceil(post.poem.length / 2);
   const outro = script.segments.findIndex(x => x.slide === script.outroSlide);
   const cuts = [0, ...(post.couplet ? [at(script.segments.findIndex(x => x.slide === 2))] : []), at(firstPoem), at(half), at(outro)];
@@ -116,6 +124,7 @@ async function makeReel(post, { stateDir, outDir, gemini, browser, footage }) {
   try {
     const deva = await toDevanagari({ gemini, post });
     const script = buildVoiceScript(post, deva);
+    for (const seg of script.segments) seg.speed = +(seg.speed * PACE).toFixed(3), seg.pause = +(seg.pause * PAUSES).toFixed(3);
     fs.writeFileSync(path.join(tmp, "script.json"), JSON.stringify({ segments: script.segments }, null, 2));
 
     const raw = path.join(tmp, "voice-raw.wav");
@@ -161,7 +170,7 @@ async function makeReel(post, { stateDir, outDir, gemini, browser, footage }) {
         file: path.join(outDir, "reel.mp4"),
       });
       const reference = crypto.createHash("sha1").update(fs.readFileSync(REF_AUDIO)).digest("hex").slice(0, 10);
-      fs.writeFileSync(path.join(outDir, "meta.json"), `${JSON.stringify({ postId: post.id, title: post.title, textHash: voiceTextHash(post), seconds, style: "cinematic", photos: photos.map(p => p.id), reference, device: timings.device, createdAt: new Date().toISOString() }, null, 2)}\n`);
+      fs.writeFileSync(path.join(outDir, "meta.json"), `${JSON.stringify({ postId: post.id, title: post.title, textHash: voiceTextHash(post), seconds, style: "cinematic", photos: photos.map(p => p.id), reference, pace: paceTag, device: timings.device, createdAt: new Date().toISOString() }, null, 2)}\n`);
       return seconds;
     }
 
@@ -172,7 +181,7 @@ async function makeReel(post, { stateDir, outDir, gemini, browser, footage }) {
     fs.mkdirSync(outDir, { recursive: true });
     const { seconds } = await renderReel({ slides, durations: durationsFor(timings, slides.length), music: mix, file: path.join(outDir, "reel.mp4"), voice: true });
     const reference = crypto.createHash("sha1").update(fs.readFileSync(REF_AUDIO)).digest("hex").slice(0, 10);
-    fs.writeFileSync(path.join(outDir, "meta.json"), `${JSON.stringify({ postId: post.id, title: post.title, textHash: voiceTextHash(post), seconds, reference, device: timings.device, createdAt: new Date().toISOString() }, null, 2)}\n`);
+    fs.writeFileSync(path.join(outDir, "meta.json"), `${JSON.stringify({ postId: post.id, title: post.title, textHash: voiceTextHash(post), seconds, reference, pace: paceTag, device: timings.device, createdAt: new Date().toISOString() }, null, 2)}\n`);
     return seconds;
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
@@ -194,24 +203,34 @@ async function main() {
   const queue = posts.filter(p => p.status === "draft").slice(0, config.draftBuffer);
   const keep = new Set([...queue, ...posts.filter(p => p.status === "publishing")].map(p => p.id));
 
-  // Reels for posts that went out (or were dropped) are no longer needed.
+  // Reels for posts that went out (or were dropped) are no longer needed, and neither are Reels spoken in
+  // an earlier narrator voice (assets/voice/reference.wav changed): those are removed at once, so GitHub
+  // can never post one, and made again in the current voice.
+  const voiceRef = crypto.createHash("sha1").update(fs.readFileSync(REF_AUDIO)).digest("hex").slice(0, 10);
+  const refOf = id => {
+    try {
+      return JSON.parse(fs.readFileSync(path.join(voiceDir, "voice", id, "meta.json"), "utf8")).reference;
+    } catch {
+      return "";
+    }
+  };
   let pruned = 0;
   for (const id of fs.existsSync(path.join(voiceDir, "voice")) ? fs.readdirSync(path.join(voiceDir, "voice")) : []) {
-    if (!keep.has(id)) fs.rmSync(path.join(voiceDir, "voice", id), { recursive: true, force: true }), pruned++;
+    if (!keep.has(id) || refOf(id) !== voiceRef) fs.rmSync(path.join(voiceDir, "voice", id), { recursive: true, force: true }), pruned++;
   }
   const cinematic = Boolean((process.env.UNSPLASH_ACCESS_KEY || "").trim());
   const ready = id => {
     try {
       const meta = JSON.parse(fs.readFileSync(path.join(voiceDir, "voice", id, "meta.json"), "utf8"));
       // with photos available, slide-style Reels made earlier are redone in the cinematic style
-      return meta.textHash === voiceTextHash(posts.find(p => p.id === id)) && (!cinematic || meta.style === "cinematic");
+      return meta.reference === voiceRef && meta.pace === paceTag && meta.textHash === voiceTextHash(posts.find(p => p.id === id)) && (!cinematic || meta.style === "cinematic");
     } catch {
       return false;
     }
   };
   const todo = queue.filter(p => !ready(p.id));
   logger.info("Voice queue", { drafts: queue.length, ready: queue.length - todo.length, todo: todo.map(p => p.id), pruned });
-  if (pruned && !todo.length) await pushVoices(voiceDir, `Prune ${pruned} published Reel(s)`);
+  if (pruned) await pushVoices(voiceDir, `Prune ${pruned} published or old-voice Reel(s)`);
   if (!todo.length) return;
 
   const gemini = createGemini({ apiKey: config.geminiApiKey, model: config.geminiModel, fallbackModels: config.geminiFallbackModels });
@@ -239,6 +258,23 @@ async function main() {
   } finally {
     await browser.close();
   }
+}
+
+// Preview: node scripts/voice-worker.mjs --preview post.json out-dir  (one Reel from a draft file; nothing is pushed)
+if (process.argv[2] === "--preview") {
+  const post = JSON.parse(fs.readFileSync(process.argv[3], "utf8"));
+  const outDir = path.resolve(process.argv[4]);
+  fs.mkdirSync(WORK, { recursive: true });
+  const gemini = createGemini({ apiKey: config.geminiApiKey, model: config.geminiModel, fallbackModels: config.geminiFallbackModels });
+  const browser = await launchBrowser({ chromiumPath: config.chromiumPath });
+  const footage = createFootage({ accessKey: (process.env.UNSPLASH_ACCESS_KEY || "").trim(), usedFile: path.join(WORK, "used-photos.json") });
+  try {
+    const seconds = await makeReel(post, { stateDir: path.dirname(path.resolve(process.argv[3])), outDir, gemini, browser, footage });
+    logger.info("Preview Reel ready", { file: path.join(outDir, "reel.mp4"), seconds });
+  } finally {
+    await browser.close();
+  }
+  process.exit(0);
 }
 
 const release = acquireLock();

@@ -12,3 +12,5 @@ assets/voice/*
 .voice-work/
 __pycache__/
 .vscode/
+assets/music/*
+!assets/music/README.md

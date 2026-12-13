@@ -15,7 +15,10 @@ import { displayLine, formPhrase } from "../src/render.js";
 import { planSlots } from "../src/slots.js";
 import { cleanLine, extractCouplets } from "../src/sources.js";
 import { CATEGORIES, pickCategories } from "../src/themes.js";
-import { englishWords, reviewDraft } from "../src/writer.js";
+import { englishWords, reviewDraft, rhymedPairs } from "../src/writer.js";
+import { textCards } from "../src/cinema.js";
+import { describeIdea } from "../src/storyScout.js";
+import { parseTrends } from "../src/trends.js";
 
 test("extracts numbered two-line couplets and skips the tail of longer pads", () => {
   const text = [
@@ -53,7 +56,8 @@ const good = {
   title: "Purani Khidki",
   coupletId: "",
   bhavarth: "",
-  poem: ["Main roz shaam khidki par baitha raha,", "jahan se suraj doobte dekha tha.", "Har baar socha, kaash woh ruk jaata,", "aur raat bhar taare intezaar karte rahe."],
+  story: ["Har shaam papa khidki ke paas wali kursi par baith kar chai peete the.", "Aaj kursi wahi hai, chai bhi bani hai, bas cup koi nahi uthata."],
+  poem: ["Khidki par aaj bhi wahi shaam aati hai,", "papa ki kursi chup chaap reh jaati hai.", "Chai ka cup ab thanda hi rehta hai,", "ghar ka har kona unhe hi kehta hai.", "Hum bade ho gaye, yeh sach hai magar,", "unki ek aawaaz ko tarasta hai ghar."],
   caption: Array(30).fill("shabd").join(" ") + " 🌙 kya aapne bhi kabhi aisa mehsoos kiya? 🤍",
   hashtags: ["#Yaadein", "#HinglishPoetry", "#Zindagi"],
   scene: "dusk_window",
@@ -63,6 +67,35 @@ const good = {
 
 test("a clean Hinglish draft passes review", () => {
   assert.deepEqual(reviewDraft({ ...good }, { candidates: [], category }), []);
+});
+
+test("review wants a story and a poem that rhymes in pairs, not prose cut into lines", () => {
+  assert.deepEqual(rhymedPairs(good.poem), { pairs: 3, rhymed: 3 });
+  const prose = ["Raat ke nau baje hain,", "office ki lights dhalne lagi.", "Desk par chai thandi ho gayi,", "har file mein jaan laga di.", "Par tareef ki baari aayi,", "toh naam kisi aur ka guunja."];
+  const problems = reviewDraft({ ...good, poem: prose, story: [] }, { candidates: [], category });
+  assert.ok(problems.some(p => p.startsWith("Poem kavita jaisi nahi")));
+  assert.ok(problems.some(p => p.startsWith("Kahani mein 0 lines")));
+});
+
+test("story scout: trends are parsed from the feed and the idea becomes the writer brief", () => {
+  const xml = "<rss><channel><item><title>today match live</title><ht:approx_traffic>500+</ht:approx_traffic><ht:news_item><ht:news_item_title>India vs SA &amp; more</ht:news_item_title></ht:news_item></item><item><title><![CDATA[पेट्रोल]]></title></item></channel></rss>";
+  assert.deepEqual(parseTrends(xml), [{ term: "today match live", traffic: "500+", headlines: ["India vs SA & more"] }, { term: "पेट्रोल", traffic: "", headlines: [] }]);
+  const brief = describeIdea({ trend: "today match live", whyNow: "x", character: "papa aur beta", moment: "m", twist: "t", feeling: "f", poemAngle: "p" });
+  assert.match(brief, /trend "today match live"/);
+  assert.match(brief, /Kirdaar: papa aur beta/);
+});
+
+test("a story post tells the story after the title, with one card per line, before the poem", () => {
+  const post = { id: "s", brand: "b", title: "Papa Ki Kursi", hook: "h", story: ["Papa roz chai peete the.", "Aaj cup koi nahi uthata."], poem: ["a,", "b.", "c,", "d.", "e,", "f."], couplet: null };
+  const deva = { title: "पापा की कुर्सी", hook: "ह", bhavarth: "", story: ["पापा रोज़ चाय पीते थे।", "आज कप कोई नहीं उठाता।"], poem: ["क,", "ख।", "ग,", "घ।", "च,", "ज।"] };
+  const { segments } = buildVoiceScript(post, deva);
+  assert.deepEqual(segments.filter(s => s.slide === 1).map(s => s.text), ["पापा की कुर्सी।", "पापा रोज़ चाय पीते थे।", "आज कप कोई नहीं उठाता।"]);
+  const cards = textCards(post);
+  assert.deepEqual(cards.slice(0, 3).map(c => [c.name, c.from, c.to]), [["cover", 0, 0], ["story-1", 1, 1], ["story-2", 2, 2]]);
+  assert.equal(cards[3].from, 3); // the poem starts right after the story
+  const { story, ...old } = post;
+  assert.notEqual(voiceTextHash(post), voiceTextHash(old));
+  assert.equal(voiceTextHash(old), voiceTextHash({ ...old, story: [] }));
 });
 
 test("review rejects English, Devanagari poems, unknown couplets and long lines", () => {
@@ -174,7 +207,7 @@ test("tick publishes the due slot exactly at its time, once, and drafts the next
   try {
     const config = loadConfig({ GEMINI_API_KEY: "x", PUBLISH_TO_INSTAGRAM: "true", REELS_ENABLED: "false", INSTAGRAM_USER_ID_POETRY: "1", INSTAGRAM_ACCESS_TOKEN_POETRY: "t", STATE_DIR: dir });
     const drafted = [];
-    const generateStub = { browser: { close: async () => {} }, gemini: { json: async () => (drafted.push(1), Promise.reject(new Error("no gemini in tests"))) } };
+    const generateStub = { trends: [], ideas: new Map(), browser: { close: async () => {} }, gemini: { json: async () => (drafted.push(1), Promise.reject(new Error("no gemini in tests"))) } };
     const { ran } = await tick({ config, logger: silentLogger, now: () => new Date(clock), deps: { ...deps, ...generateStub } });
     assert.deepEqual(ran, [{ key: "2026-10-25@21:30", status: "published" }]);
     assert.equal(slept[0], 10 * 60000);
@@ -228,7 +261,7 @@ test("Reel slots post a Mac-voiced draft as a Reel, the post slot a carousel, an
   assert.equal(reel.format, "reel");
   const [, reelCaption, videoUrl, audio] = created[0];
   assert.match(reelCaption, /Is kavita ke saath suniye: ".+" — .+ \(\d{4}\)/);
-  assert.match(reelCaption, /Awaaz: page_of_the__soul ki apni awaaz par AI \(IndicF5\) se bani/);
+  assert.match(reelCaption, /Awaaz: AI kavita-path \(IndicF5\)/);
   assert.equal(videoUrl, "https://raw/sha/voice/d2/reel.mp4");
   assert.equal(audio, "Kavita path — page_of_the__soul");
 
@@ -282,4 +315,33 @@ test("about a third of the drafts are kept for the carousel slot, fixed per post
   const kept = ids.filter(keptForCarousel).length;
   assert.ok(kept > 70 && kept < 130, String(kept));
   assert.equal(keptForCarousel(ids[5]), keptForCarousel({ ...ids[5] }));
+});
+
+test("the Reel slot posts the ready-made Reel for its date first, with its own caption, and only once", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "echoes-"));
+  const history = createHistory({ stateDir: dir });
+  history.add({ id: "d1", status: "draft", category: "love", hashtags: ["#a"], couplet: null, poem: ["a", "b"], slides: ["a.jpg", "b.jpg"], caption: "Draft d1" });
+  const created = [];
+  const instagram = {
+    checkAccount: async () => ({}),
+    publishingLimit: async () => ({ used: 0, total: 50 }),
+    createReel: async args => (created.push(args), `reel-${created.length}`),
+    waitForContainer: async () => "FINISHED",
+    publishContainer: async id => `media-${id}`,
+    mediaInfo: async id => ({ permalink: `https://instagram.com/p/${id}`, timestamp: "2026-11-07T16:00:00Z" }),
+  };
+  const meta = { title: "Woh Faisla", caption: "Caption with music\n\n#yaadein", audioName: "Track — Artist", poem: ["x", "y"] };
+  const datedReels = { find: async date => (date === "2026-11-07" ? { url: "https://raw/sha/reels/2026-11-07/reel.mp4", meta } : null) };
+  const deps = { history, instagram, datedReels, voiceReels: { find: async () => null }, keptForCarousel: () => false };
+  const config = loadConfig({ GEMINI_API_KEY: "x", PUBLISH_TO_INSTAGRAM: "true", INSTAGRAM_USER_ID_POETRY: "1", INSTAGRAM_ACCESS_TOKEN_POETRY: "t" });
+
+  const done = await publishNext({ config, logger: silentLogger, format: "reel", date: "2026-11-07", deps });
+  assert.equal(done.id, "reel-2026-11-07");
+  assert.equal(done.status, "published");
+  assert.deepEqual(created[0], { videoUrl: "https://raw/sha/reels/2026-11-07/reel.mp4", caption: meta.caption, audioName: "Track — Artist" });
+  assert.equal(history.load().find(p => p.id === "d1").status, "draft");
+  // a second run for the same date publishes nothing new
+  const again = await publishNext({ config, logger: silentLogger, format: "reel", date: "2026-11-07", deps });
+  assert.equal(again.id, "reel-2026-11-07");
+  assert.equal(created.length, 1);
 });

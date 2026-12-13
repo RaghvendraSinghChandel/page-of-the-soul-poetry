@@ -24,6 +24,7 @@ p{margin:0;text-wrap:balance}
 .kicker{font:600 26px "Mukta";letter-spacing:.28em;text-transform:uppercase;color:#f3c98b;margin-bottom:34px}
 .title{font:italic 400 76px/1.2 "Lora";margin-bottom:30px}
 .hook{font:italic 400 52px/1.38 "Lora";opacity:.96}
+.story{font:italic 400 50px/1.42 "Lora";opacity:.96}
 .line{font:400 58px/1.42 "Lora"}
 .line + .line{margin-top:18px}
 .doha{font:400 60px/1.6 "Tiro"}
@@ -46,6 +47,11 @@ export function frameHtml(brand) {
 }
 
 /** The text cards of a post, each with the voice segments it covers: { name, html: {css, body}, from, to }. */
+function storyCards(post, card, seg) {
+  (post.story || []).forEach((line, i) => card(`story-${i + 1}`, `<p class="story">${esc(line)}</p>`, seg + i, seg + i));
+  return seg + (post.story || []).length;
+}
+
 export function textCards(post) {
   const cards = [];
   const card = (name, body, from, to) => cards.push({ name, html: { css: BASE_CSS, body: `<div class="wrap">${body}</div>` }, from, to });
@@ -58,6 +64,11 @@ export function textCards(post) {
     seg += 1;
     card("title", `<p class="kicker">${esc(post.title)}</p>`, seg, seg);
     seg += 1;
+    seg = storyCards(post, card, seg);
+  } else if (post.story?.length) {
+    // the title, then the story line by line (each card up while its line is told)
+    card("cover", `<p class="kicker">${esc(post.title)}</p>`, seg, seg);
+    seg = storyCards(post, card, seg + 1);
   } else {
     card("cover", `<p class="kicker">${esc(post.title)}</p><p class="hook">${esc(post.hook)}</p>`, seg, seg + 1);
     seg += 2;

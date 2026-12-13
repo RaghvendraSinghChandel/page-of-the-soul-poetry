@@ -121,6 +121,31 @@ export function createVoiceReels(config, { fetchImpl = fetch } = {}) {
 }
 
 /**
+ * Ready-made Reels for a date (scripts/add-music.mjs) on REELS_BRANCH of the public repo:
+ * reels/<YYYY-MM-DD>/reel.mp4 + meta.json ({ title, caption, audioName }). find(date) returns
+ * { url, meta } or null. The URL names the commit, so Instagram fetches exactly that file.
+ */
+export function createDatedReels(config, { fetchImpl = fetch } = {}) {
+  const repo = config.githubRepository;
+  const headers = { accept: "application/vnd.github+json", ...(config.githubToken ? { authorization: `Bearer ${config.githubToken}` } : {}) };
+  return {
+    async find(date) {
+      if (!repo || !config.reelsBranch) return null;
+      const ref = await fetchImpl(`https://api.github.com/repos/${repo}/git/ref/heads/${config.reelsBranch}`, { headers, signal: AbortSignal.timeout(30000) });
+      if (ref.status === 404) return null;
+      if (!ref.ok) throw new JobError(`Reels branch lookup failed: HTTP ${ref.status}`, { kind: "retryable" });
+      const sha = (await ref.json()).object?.sha;
+      const base = `https://raw.githubusercontent.com/${repo}/${sha}/reels/${date}`;
+      const res = await fetchImpl(`${base}/meta.json`, { signal: AbortSignal.timeout(30000) });
+      if (res.status === 404) return null;
+      if (!res.ok) throw new JobError(`Dated Reel lookup failed: HTTP ${res.status}`, { kind: "retryable" });
+      const meta = await res.json();
+      return meta.caption ? { url: `${base}/reel.mp4`, meta } : null;
+    },
+  };
+}
+
+/**
  * Confirms that Instagram will be able to fetch the media: public HTTPS, no auth, JPEG, ≤ 8 MB,
  * expected dimensions. Retries briefly because CDNs can take a few seconds to serve a new file.
  */

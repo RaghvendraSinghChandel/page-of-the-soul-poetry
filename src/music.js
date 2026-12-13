@@ -3,7 +3,7 @@
 // AI4Bharat IndicF5, and Instagram asks for realistic AI audio to be disclosed.
 
 /** Reel caption credit (Hinglish). */
-export const voiceCredit = brand => `Awaaz: ${brand} ki apni awaaz par AI (IndicF5) se bani`;
+export const voiceCredit = () => "Awaaz: AI kavita-path (IndicF5)";
 
 /** Instagram's "original audio" label on the Reel. */
 export const audioName = (brand, { voice = false } = {}) => (voice ? `Kavita path — ${brand}` : `Mool dhun — ${brand}`);
