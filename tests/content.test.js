@@ -19,6 +19,7 @@ import { englishWords, reviewDraft, rhymedPairs } from "../src/writer.js";
 import { textCards } from "../src/cinema.js";
 import { describeIdea } from "../src/storyScout.js";
 import { parseTrends } from "../src/trends.js";
+import { morningReport, performanceNotes } from "../src/insights.js";
 
 test("extracts numbered two-line couplets and skips the tail of longer pads", () => {
   const text = [
@@ -172,17 +173,17 @@ test("token refresh rewrites only the poetry token line of .env and records the 
 test("slots open 20 minutes early, stay open 2 hours, and are done once published", () => {
   const plan = (iso, state = {}) =>
     planSlots({ now: new Date(iso), timeZone: "Asia/Kolkata", prepareAheadMinutes: 20, runGraceMinutes: 120, maxAttempts: 3, getState: key => state[key] }).map(s => `${s.time}:${s.action}`);
-  assert.deepEqual(plan("2026-10-25T15:35:00Z"), ["21:30:wait"]); // 21:05 IST
-  assert.deepEqual(plan("2026-10-25T15:45:00Z"), ["21:30:run"]); // 21:15 IST
-  assert.deepEqual(plan("2026-10-25T16:30:00Z", { "2026-10-25@21:30": { status: "published" } }), ["21:30:done"]); // 22:00 IST
-  assert.deepEqual(plan("2026-10-25T18:05:00Z"), ["21:30:missed"]); // 23:35 IST
+  assert.deepEqual(plan("2026-10-25T13:05:00Z"), ["19:00:wait"]); // 18:35 IST
+  assert.deepEqual(plan("2026-10-25T13:15:00Z"), ["19:00:run"]); // 18:45 IST
+  assert.deepEqual(plan("2026-10-25T14:00:00Z", { "2026-10-25@19:00": { status: "published" } }), ["19:00:done"]); // 19:30 IST
+  assert.deepEqual(plan("2026-10-25T15:35:00Z"), ["19:00:missed"]); // 21:05 IST
 });
 
 test("tick publishes the due slot exactly at its time, once, and drafts the next posts when none are left", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "echoes-"));
   const history = createHistory({ stateDir: dir });
   history.add({ id: "d1", status: "draft", caption: "Pehli post?", hashtags: [], couplet: null, slides: ["a.jpg"] });
-  const at = Date.parse("2026-10-25T16:00:00Z"); // 21:30 IST (the daily Reel slot; no Reel ready → carousel)
+  const at = Date.parse("2026-10-25T13:30:00Z"); // 19:00 IST (the daily Reel slot; no Reel ready → carousel)
   let clock = at - 10 * 60000;
   const slept = [];
   const instagram = {
@@ -192,7 +193,7 @@ test("tick publishes the due slot exactly at its time, once, and drafts the next
     createCarousel: async () => "parent",
     waitForContainer: async () => "FINISHED",
     publishContainer: async () => (assert.ok(clock >= at, "published before the slot time"), "media-1"),
-    mediaInfo: async () => ({ permalink: "https://instagram.com/p/x", timestamp: "2026-10-25T16:00:01Z" }),
+    mediaInfo: async () => ({ permalink: "https://instagram.com/p/x", timestamp: "2026-10-25T13:30:01Z" }),
   };
   const deps = {
     history,
@@ -209,10 +210,10 @@ test("tick publishes the due slot exactly at its time, once, and drafts the next
     const drafted = [];
     const generateStub = { trends: [], ideas: new Map(), browser: { close: async () => {} }, gemini: { json: async () => (drafted.push(1), Promise.reject(new Error("no gemini in tests"))) } };
     const { ran } = await tick({ config, logger: silentLogger, now: () => new Date(clock), deps: { ...deps, ...generateStub } });
-    assert.deepEqual(ran, [{ key: "2026-10-25@21:30", status: "published" }]);
+    assert.deepEqual(ran, [{ key: "2026-10-25@19:00", status: "published" }]);
     assert.equal(slept[0], 10 * 60000);
-    assert.equal(history.slot("2026-10-25@21:30").post, "d1");
-    assert.equal(history.load()[0].slot, "2026-10-25@21:30");
+    assert.equal(history.slot("2026-10-25@19:00").post, "d1");
+    assert.equal(history.load()[0].slot, "2026-10-25@19:00");
     assert.ok(drafted.length > 0, "tried to draft the next posts");
     const again = await tick({ config, logger: silentLogger, now: () => new Date(clock), deps });
     assert.deepEqual(again.ran, []);
@@ -221,15 +222,15 @@ test("tick publishes the due slot exactly at its time, once, and drafts the next
   }
 });
 
-test("never more than one post a day: the 21:30 slot is skipped when a post already went out today", async () => {
+test("never more than one post a day: the 19:00 slot is skipped when a post already went out today", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "echoes-"));
   const history = createHistory({ stateDir: dir });
   history.add({ id: "earlier", status: "published", publishedAt: "2026-10-25T07:00:00Z", caption: "x", hashtags: [], slides: [] }); // 12:30 IST
   history.add({ id: "d1", status: "draft", caption: "y", hashtags: [], couplet: null, slides: ["a.jpg"] });
   const config = loadConfig({ GEMINI_API_KEY: "x", PUBLISH_TO_INSTAGRAM: "true", REELS_ENABLED: "false", INSTAGRAM_USER_ID_POETRY: "1", INSTAGRAM_ACCESS_TOKEN_POETRY: "t", STATE_DIR: dir });
   const instagram = new Proxy({}, { get: () => async () => assert.fail("must not call Instagram") });
-  const { ran } = await tick({ config, logger: silentLogger, now: () => new Date("2026-10-25T15:45:00Z"), deps: { history, instagram } });
-  assert.deepEqual(ran, [{ key: "2026-10-25@21:30", status: "skipped" }]);
+  const { ran } = await tick({ config, logger: silentLogger, now: () => new Date("2026-10-25T13:15:00Z"), deps: { history, instagram } });
+  assert.deepEqual(ran, [{ key: "2026-10-25@19:00", status: "skipped" }]);
   assert.equal(history.load().find(p => p.id === "d1").status, "draft");
   // a post from the previous day does not block today's Reel
   assert.equal(publishedOn(history, "2026-10-26", "Asia/Kolkata"), undefined);
@@ -344,4 +345,29 @@ test("the Reel slot posts the ready-made Reel for its date first, with its own c
   const again = await publishNext({ config, logger: silentLogger, format: "reel", date: "2026-11-07", deps });
   assert.equal(again.id, "reel-2026-11-07");
   assert.equal(created.length, 1);
+});
+
+test("morning report: stores fresh numbers on each post, reports them, brings ideas, and feeds the scout", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "echoes-morning-"));
+  const history = createHistory({ stateDir: dir });
+  const now = new Date("2026-12-14T02:30:00Z");
+  for (let i = 1; i <= 5; i++) history.add({ id: `p${i}`, status: "published", format: "reel", mediaId: `m${i}`, title: `Post ${i}`, category: "love", topic: `t${i}`, permalink: `https://instagram.com/reel/${i}`, publishedAt: `2026-12-0${i}T13:30:00Z` });
+  history.add({ id: "old", status: "published", mediaId: "m0", title: "Old", publishedAt: "2026-10-01T13:30:00Z" });
+  const ig = { insights: async id => ({ views: Number(id.slice(1)) * 100, reach: 50, likes: 3, comments: 1, shares: Number(id.slice(1)), saved: 0, ig_reels_avg_watch_time: 4200 }), profile: async () => ({ followers_count: 12 }) };
+  const idea = { trend: "winter", whyNow: "w", character: "Ek maa", moment: "m", twist: "t", feeling: "f", poemAngle: "p" };
+  const prompts = [];
+  const gemini = {
+    json: async ({ prompt, schema }) => (prompts.push(prompt), schema.properties.summary ? { summary: "Reels with a story do best.", working: ["Post 5: 500 views"], fix: ["Shorter hook"] } : { ideas: CATEGORIES.map(c => ({ ...idea, categoryId: c.id })) }),
+    searchJson: async () => { throw new Error("no search"); },
+  };
+  const { md } = await morningReport({ config: { timezone: "Asia/Kolkata", stateDir: dir }, logger: silentLogger, history, ig, gemini, now });
+  assert.equal(history.load().find(p => p.id === "p5").stats.views, 500);
+  assert.equal(history.load().find(p => p.id === "old").stats, undefined);
+  assert.match(md, /Followers:\*\* 12/);
+  assert.match(md, /Best post:\*\* \[Post 5\]/);
+  assert.match(md, /Shorter hook/);
+  assert.match(md, /Fresh story ideas[\s\S]*Ek maa/);
+  assert.ok(fs.existsSync(path.join(dir, "reports", "2026-12-14.md")));
+  assert.match(prompts.at(-1), /Sabse achha chala: "Post 5"/);
+  assert.deepEqual(performanceNotes(history.load().slice(0, 2)), []);
 });

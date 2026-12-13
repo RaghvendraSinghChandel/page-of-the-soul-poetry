@@ -41,7 +41,7 @@ export function loadConfig(source = process.env) {
     reelsEnabled: bool("REELS_ENABLED", true),
     voiceBranch: env("VOICE_BRANCH", "poet-voice"),
     // Ready-made Reels for a given date (music already in them; scripts/add-music.mjs pushes them here as
-    // reels/<YYYY-MM-DD>/reel.mp4 + meta.json). The 21:30 slot posts the one for its date before anything else.
+    // reels/<YYYY-MM-DD>/reel.mp4 + meta.json). The 19:00 slot posts the one for its date before anything else.
     reelsBranch: env("REELS_BRANCH", "poet-reels"),
     ffmpegPath: env("FFMPEG_PATH"),
 

@@ -18,7 +18,7 @@ import { writePost } from "../src/writer.js";
 
 // Makes a batch of silent Reels for the page owner to post from the Instagram app: a new Hinglish poem on
 // real photos (cinematic style), no narration, no classical doha, no closing like/share card, and NO music. The owner adds a song from
-// Instagram's own (licensed) music library and schedules each Reel in the app for its day at 21:30 IST.
+// Instagram's own (licensed) music library and schedules each Reel in the app for its day at 19:00 IST.
 // Output: output/month-reels/<NN>-<date>/reel.mp4 + post.txt, and SCHEDULE.md / schedule.csv listing for every
 // Reel its date, caption (with hashtags) and the song to add (a currently viral one first, then a backup).
 //
@@ -174,7 +174,7 @@ async function main() {
           fs.mkdirSync(dir, { recursive: true });
           const { seconds } = await renderCinematicReel({ photos: sections.map((s, k) => ({ ...s, file: photos[k].file })), cards: cardFiles, frame, audio: silence, total, file: path.join(dir, "reel.mp4") });
           const entry = { id, date, category: category.id, title: post.title, hook: post.hook, scene: post.scene, mood: post.mood, seconds, caption: appCaption(post), song: songLabel(first), songViral: Boolean(first?.viral), backup: songLabel(backup), poem: post.poem, topic: post.topic, caption_raw: post.caption, hashtags: post.hashtags, songId: post.songId, createdAt: new Date().toISOString() };
-          fs.writeFileSync(path.join(dir, "post.txt"), `${post.title}\nPost: ${date}, 21:30 IST\nSong: ${entry.song}${entry.songViral ? " (viral)" : ""}\nBackup song: ${entry.backup}\n\n--- Caption (copy below) ---\n${entry.caption}\n`);
+          fs.writeFileSync(path.join(dir, "post.txt"), `${post.title}\nPost: ${date}, 19:00 IST\nSong: ${entry.song}${entry.songViral ? " (viral)" : ""}\nBackup song: ${entry.backup}\n\n--- Caption (copy below) ---\n${entry.caption}\n`);
           fs.writeFileSync(path.join(dir, "meta.json"), `${JSON.stringify(entry, null, 2)}\n`);
           made.push({ ...post, songId: post.songId, createdAt: entry.createdAt });
           log.info(`Reel ${i + 1}/${count} ready`, { title: post.title, seconds, song: entry.song });
@@ -207,7 +207,7 @@ function writeSchedule() {
   // After npm run add-music the Reels carry Pixabay music and GitHub Actions posts them: nothing to do in the app.
   const withMusic = entries.length > 0 && entries.every(e => e.music);
   const intro = withMusic
-    ? [`# ${config.brandName}: Reels posted automatically`, "", "Every Reel already has its music (Pixabay, royalty-free). GitHub Actions posts each one on its date at **21:30 IST** with the caption below: nothing to do in the app.", ""]
+    ? [`# ${config.brandName}: Reels posted automatically`, "", "Every Reel already has its music (Pixabay, royalty-free). GitHub Actions posts each one on its date at **19:00 IST** with the caption below: nothing to do in the app.", ""]
     : [
         `# ${config.brandName}: Reels to schedule in the Instagram app`,
         "",
@@ -217,10 +217,10 @@ function writeSchedule() {
         "",
       ];
   const songLines = e => (e.music ? [`- Music (in the video): **${e.music.title}** (Pixabay)`] : [`- Song: **${e.song}**${e.songViral ? " (viral now)" : ""}`, `- Backup song: ${e.backup}`]);
-  const md = [...intro, ...entries.flatMap(e => [`## ${e.id.slice(0, 2)} · ${e.date} · 21:30 — ${e.title}`, "", `- File: \`${e.id}/reel.mp4\` (${Math.round(e.seconds)} s)`, ...songLines(e), "", "```", e.caption, "```", ""])].join("\n");
+  const md = [...intro, ...entries.flatMap(e => [`## ${e.id.slice(0, 2)} · ${e.date} · 19:00 — ${e.title}`, "", `- File: \`${e.id}/reel.mp4\` (${Math.round(e.seconds)} s)`, ...songLines(e), "", "```", e.caption, "```", ""])].join("\n");
   fs.writeFileSync(path.join(outRoot, "SCHEDULE.md"), md);
   const csv = (v) => `"${String(v).replace(/"/g, '""')}"`;
-  fs.writeFileSync(path.join(outRoot, "schedule.csv"), ["#,date,time,title,file,song,backup_song,caption", ...entries.map(e => [e.id.slice(0, 2), e.date, "21:30", e.title, `${e.id}/reel.mp4`, e.music ? `${e.music.title} (Pixabay, in the video)` : e.song, e.music ? "" : e.backup, e.caption].map(csv).join(","))].join("\n") + "\n");
+  fs.writeFileSync(path.join(outRoot, "schedule.csv"), ["#,date,time,title,file,song,backup_song,caption", ...entries.map(e => [e.id.slice(0, 2), e.date, "19:00", e.title, `${e.id}/reel.mp4`, e.music ? `${e.music.title} (Pixabay, in the video)` : e.song, e.music ? "" : e.backup, e.caption].map(csv).join(","))].join("\n") + "\n");
   // Every video in one folder, named in posting order, with the schedule beside them: easy to AirDrop.
   const all = path.join(outRoot, "All Reels");
   fs.rmSync(all, { recursive: true, force: true });

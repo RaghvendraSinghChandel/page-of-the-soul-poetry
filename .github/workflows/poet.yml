@@ -4,21 +4,23 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "tick = publish the daily 21:30 IST Reel if it is due (max one post a day); generate = write drafts now; publish-now = publish the oldest draft immediately; refresh-token = renew the Instagram token now; check = verify settings and the Instagram account (publishes nothing)"
+        description: "tick = publish the daily 19:00 IST Reel if it is due (max one post a day); morning = morning report (views, what to change, fresh ideas) as a GitHub issue; generate = write drafts now; publish-now = publish the oldest draft immediately; refresh-token = renew the Instagram token now; check = verify settings and the Instagram account (publishes nothing)"
         type: choice
-        options: [tick, generate, publish-now, refresh-token, check]
+        options: [tick, morning, generate, publish-now, refresh-token, check]
         default: tick
   schedule:
     # All times UTC (IST = UTC + 5:30). The primary trigger is cron-job.org (npm run cron:setup), which starts
     # runs within seconds; GitHub's own schedule is often late by up to hours, so these are only a fallback.
-    # A run starts early, gets the Reel ready, then publishes exactly at 21:30 IST: one post a day.
+    # A run starts early, gets the Reel ready, then publishes exactly at 19:00 IST: one post a day.
     # Every run is idempotent (state/history.json records each slot and refuses a 2nd post the same day).
-    - cron: "35 15 * * *"   # 21:05 IST  fallback for the 21:30 Reel
-    - cron: "10 16 * * *"   # 21:40 IST  fallback for the 21:30 Reel
+    - cron: "5 13 * * *"    # 18:35 IST  fallback for the 19:00 Reel
+    - cron: "40 13 * * *"   # 19:10 IST  fallback for the 19:00 Reel
+    - cron: "45 2 * * *"    # 08:15 IST  fallback for the morning report
 
 permissions:
   contents: write   # save history, drafts and the encrypted token to the poet-state branch
   actions: write    # keep the schedule from being auto-disabled
+  issues: write     # the morning report is posted as an issue
 
 concurrency:
   group: page-of-the-soul-instagram
@@ -29,7 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 75
     env:
-      MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'tick' }}
+      MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || (github.event.schedule == '45 2 * * *' && 'morning' || 'tick') }}
       STATE_BRANCH: poet-state
       STATE_DIR: state
       OUTPUT_DIR: output
@@ -101,14 +103,14 @@ jobs:
         run: node src/cli.js tick --check
 
       - name: Cache Playwright Chromium
-        if: env.MODE != 'check' && (env.MODE != 'tick' || steps.gate.outputs.work == 'true')
+        if: env.MODE != 'check' && env.MODE != 'morning' && (env.MODE != 'tick' || steps.gate.outputs.work == 'true')
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
           key: pw-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
 
       - name: Install Chromium
-        if: env.MODE != 'check' && (env.MODE != 'tick' || steps.gate.outputs.work == 'true')
+        if: env.MODE != 'check' && env.MODE != 'morning' && (env.MODE != 'tick' || steps.gate.outputs.work == 'true')
         run: npx playwright install --with-deps chromium
 
       - name: Run
@@ -117,11 +119,26 @@ jobs:
         run: |
           case "$MODE" in
             tick)          node src/cli.js tick ;;
+            morning)       node src/cli.js morning ;;
             generate)      node src/cli.js generate ;;
             publish-now)   node src/cli.js publish-next ;;
             refresh-token) echo "Token renewal runs in the next step" ;;
             check)         node src/cli.js check-config ;;
           esac
+
+      - name: Post the morning report as a GitHub issue
+        if: env.MODE == 'morning' && steps.run.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          day="$(TZ=Asia/Kolkata date +%F)"
+          f="state/reports/$day.md"
+          [ -f "$f" ] || { echo "No report file"; exit 0; }
+          cat "$f" >> "$GITHUB_STEP_SUMMARY"
+          [ -z "$(gh issue list --label morning-report --state all --search "\"$day\" in:title" --json number --jq '.[].number' 2>/dev/null)" ] || { echo "Issue for $day already posted"; exit 0; }
+          gh label create morning-report --color 5319e7 --description "Daily morning report" --force >/dev/null
+          for n in $(gh issue list --label morning-report --state open --json number --jq '.[].number'); do gh issue close "$n" >/dev/null; done
+          gh issue create --title "Morning report · $day" --label morning-report --body-file "$f"
 
       - name: Renew the Instagram token (weekly)
         id: token
@@ -143,6 +160,7 @@ jobs:
           rm -rf "$RUNNER_TEMP/save" && mkdir -p "$RUNNER_TEMP/save/state" "$RUNNER_TEMP/save/output"
           cp state/history.json "$RUNNER_TEMP/save/state/"
           [ -f state/token.json ] && cp state/token.json "$RUNNER_TEMP/save/state/"
+          [ -d state/reports ] && cp -a state/reports "$RUNNER_TEMP/save/state/"
           [ -f posts_log.csv ] && cp posts_log.csv "$RUNNER_TEMP/save/"
           if [ -f "$RUNNER_TEMP/token.enc" ]; then cp "$RUNNER_TEMP/token.enc" "$RUNNER_TEMP/save/"
           elif [ -f .poet-state/token.enc ]; then cp .poet-state/token.enc "$RUNNER_TEMP/save/"; fi

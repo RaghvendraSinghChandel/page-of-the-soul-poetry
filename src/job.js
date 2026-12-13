@@ -11,6 +11,7 @@ import { SIZE, buildSlides, displayLine, formPhrase, launchBrowser, renderJpeg }
 import { loadCorpus } from "./sources.js";
 import { pickCategories } from "./themes.js";
 import { findIdeas } from "./storyScout.js";
+import { performanceNotes } from "./insights.js";
 import { fetchTrends } from "./trends.js";
 import { planSlots } from "./slots.js";
 import { CATEGORY_MOOD, songById, songLine, songsFor } from "./songs.js";
@@ -22,7 +23,7 @@ import { writePost } from "./writer.js";
 //           post.md under output/<date>/<post-id>/ and records them in state/history.json and posts_log.csv.
 // publishNext: when PUBLISH_TO_INSTAGRAM=true, publishes the oldest draft as an Instagram carousel and,
 //           right after it, its Reel in the owner's voice, if the Mac has made one (scripts/voice-worker.mjs).
-// tick: what the schedule runs; publishes one Reel a day at 21:30 IST, exactly on time, never more than one post a day.
+// tick: what the schedule runs; publishes one Reel a day at 19:00 IST, exactly on time, never more than one post a day.
 
 const FORM_ROMAN = { "साखी": "sakhi", "दोहा": "doha", "सोरठा": "sortha" };
 
@@ -110,7 +111,7 @@ export async function generate({ config, logger, count = config.postsPerRun, now
   const sameDay = recent.filter(p => p.date === date).length;
   // The story scout turns today's trends, the season and this week's mood into one story idea per category.
   const trends = deps.trends || (await fetchTrends({ logger }));
-  const ideas = deps.ideas || (await findIdeas({ gemini, categories, recent, trends, date, logger }));
+  const ideas = deps.ideas || (await findIdeas({ gemini, categories, recent, trends, date, logger, performance: performanceNotes(history.load ? history.load() : recent) }));
 
   const browser = deps.browser || (await launchBrowser({ chromiumPath: config.chromiumPath }));
   const made = [];

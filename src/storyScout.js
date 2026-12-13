@@ -42,7 +42,7 @@ const SCHEMA = {
   required: ["ideas"],
 };
 
-function promptFor({ categories, recent, trends, date, withSearch }) {
+function promptFor({ categories, recent, trends, date, withSearch, performance = [] }) {
   const avoid = recent.slice(0, 30).map(p => p.topic).filter(Boolean);
   return [
     `Aaj ki tareekh: ${date} (India). Is mausam, aane wale tyohar, exam/shaadi/naukri ke season ko bhi dhyaan mein rakho.`,
@@ -51,6 +51,7 @@ function promptFor({ categories, recent, trends, date, withSearch }) {
       : "Aaj ke Google trends nahi mile; mausam, tyohar aur is hafte ki baaton se ideas lo.",
     withSearch ? "Google Search se yeh bhi dekho ki is hafte India mein log kis baat par emotional ho rahe hain (Instagram reels, viral kahaniyan, mausam, tyohar). Trends mein se sirf woh lo jinse sachchi insaani kahani ban sake." : "",
     `Har category ke liye ek idea do (categoryId wahi do):\n${categories.map(c => `- ${c.id}: ${c.name} (jaise: ${c.topics.slice(0, 3).join("; ")})`).join("\n")}`,
+    performance.length ? `Is page ke apne Instagram numbers (inse seekho kis tarah ki kahani yahan ke log dekhte aur share karte hain; wahi bhaav naye roop mein, copy nahi):\n- ${performance.join("\n- ")}` : "",
     avoid.length ? `Yeh topics haal mein ho chuke hain, inse alag raho:\n- ${avoid.join("\n- ")}` : "",
     withSearch ? `Sirf ek JSON object lautao, is shape mein: {"ideas":[{${Object.keys(IDEA_FIELDS).map(k => `"${k}":"..."`).join(",")}}]}` : "",
   ]
@@ -72,21 +73,21 @@ const clean = (ideas, categories) => {
  * Returns a Map categoryId → idea for the given categories (some may be missing). Tries Gemini with Google
  * Search first; without search quota it asks Gemini with today's Google Trends only. Never throws.
  */
-export async function findIdeas({ gemini, categories, recent = [], trends = [], date, logger }) {
+export async function findIdeas({ gemini, categories, recent = [], trends = [], date, logger, performance = [] }) {
   if (!categories.length) return new Map();
   try {
-    const { data, sources } = await gemini.searchJson({ system: SYSTEM, prompt: promptFor({ categories, recent, trends, date, withSearch: true }), effort: "high", maxTokens: 5000 });
+    const { data, sources } = await gemini.searchJson({ system: SYSTEM, prompt: promptFor({ categories, recent, trends, date, withSearch: true, performance }), effort: "high", maxTokens: 5000 });
     const ideas = clean(data?.ideas, categories);
     logger?.info("Story scout (with search)", { ideas: ideas.size, sources: sources.length, picks: [...ideas.values()].map(i => `${i.trend} → ${i.character}`) });
     if (ideas.size === categories.length) return ideas;
     const rest = categories.filter(c => !ideas.has(c.id));
-    const more = await plain({ gemini, categories: rest, recent, trends, date });
+    const more = await plain({ gemini, categories: rest, recent, trends, date, performance });
     return new Map([...ideas, ...more]);
   } catch (error) {
     logger?.warn("Story scout search failed; using trends only", { error: error.message });
   }
   try {
-    const ideas = await plain({ gemini, categories, recent, trends, date });
+    const ideas = await plain({ gemini, categories, recent, trends, date, performance });
     logger?.info("Story scout (trends only)", { ideas: ideas.size, picks: [...ideas.values()].map(i => `${i.trend} → ${i.character}`) });
     return ideas;
   } catch (error) {
@@ -95,8 +96,8 @@ export async function findIdeas({ gemini, categories, recent = [], trends = [], 
   }
 }
 
-async function plain({ gemini, categories, recent, trends, date }) {
-  const data = await gemini.json({ system: SYSTEM, prompt: promptFor({ categories, recent, trends, date, withSearch: false }), schema: SCHEMA, effort: "high", maxTokens: 5000 });
+async function plain({ gemini, categories, recent, trends, date, performance }) {
+  const data = await gemini.json({ system: SYSTEM, prompt: promptFor({ categories, recent, trends, date, withSearch: false, performance }), schema: SCHEMA, effort: "high", maxTokens: 5000 });
   return clean(data?.ideas, categories);
 }
 

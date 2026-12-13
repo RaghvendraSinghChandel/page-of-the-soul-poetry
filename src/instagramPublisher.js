@@ -67,6 +67,7 @@ export function createInstagram({ host = "graph.facebook.com", version = "v23.0"
   return {
     /** Confirms the token works for this account. */
     checkAccount: () => call("GET", userId, { fields: "id,username" }),
+    profile: () => call("GET", userId, { fields: "username,followers_count,media_count" }),
 
     /** Posts published through the API in the last 24 h vs the account's limit. */
     async publishingLimit() {

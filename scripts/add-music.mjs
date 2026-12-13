@@ -25,7 +25,7 @@ import { ffmpegPath } from "../src/reel.js";
 //
 // Usage: npm run add-music -- [--dir output/month-reels] [--music assets/music] [--push [--from YYYY-MM-DD]]
 //   --push  also publishes every Reel dated after today (or from --from YYYY-MM-DD on) to the REELS_BRANCH (default poet-reels) of the GitHub repo as
-//           reels/<date>/reel.mp4 + meta.json; GitHub Actions posts each one on its date at 21:30 IST.
+//           reels/<date>/reel.mp4 + meta.json; GitHub Actions posts each one on its date at 19:00 IST.
 
 const run = promisify(execFile);
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
@@ -100,7 +100,7 @@ async function push(all) {
       const { id, date, title, caption, audioName, poem, topic, category, mood, hashtags, music } = e;
       fs.writeFileSync(path.join(dir, "meta.json"), `${JSON.stringify({ id, date, title, caption, audioName, poem, topic, category, mood, hashtags, music }, null, 2)}\n`);
     }
-    fs.writeFileSync(path.join(tmp, "README.md"), "Ready-made Reels (music already in them). GitHub Actions posts reels/<date>/reel.mp4 at 21:30 IST on that date. Made by scripts/add-music.mjs --push.\n");
+    fs.writeFileSync(path.join(tmp, "README.md"), "Ready-made Reels (music already in them). GitHub Actions posts reels/<date>/reel.mp4 at 19:00 IST on that date. Made by scripts/add-music.mjs --push.\n");
     const git = (...args) => run("git", args, { cwd: tmp, maxBuffer: 1 << 24 });
     await git("init", "-q", "-b", branch);
     await git("add", "-A");

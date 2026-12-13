@@ -19,11 +19,13 @@ const dryRun = process.argv.includes("--dry-run");
 
 // IST trigger times: each main run starts ~20 min before its slot (setup, and a fresh draft if none is waiting),
 // gets the post ready, then publishes exactly on time; the backups catch a failed or dropped run.
-// One Reel a day at 21:30 (voice). The old 18:00 / 19:00 / 23:00 jobs are deleted by step 2 below.
+// One Reel a day at 19:00 (voice), and the morning report at 08:00. Jobs from an older schedule are deleted
+// by step 2 below.
 const TRIGGERS = [
-  { title: "21:30 Reel – main", hour: 21, minute: 10 },
-  { title: "21:30 Reel – backup", hour: 21, minute: 35 },
-  { title: "21:30 Reel – backup 2", hour: 22, minute: 0 },
+  { title: "19:00 Reel – main", hour: 18, minute: 40 },
+  { title: "19:00 Reel – backup", hour: 19, minute: 5 },
+  { title: "19:00 Reel – backup 2", hour: 19, minute: 30 },
+  { title: "08:00 Morning report", hour: 8, minute: 0, mode: "morning" },
 ];
 
 const apiKey = process.env.CRONJOB_ORG_API_KEY;
@@ -41,7 +43,7 @@ const dispatchHeaders = {
   "Content-Type": "application/json",
   "User-Agent": "page-of-the-soul-cron",
 };
-const dispatchBody = JSON.stringify({ ref: "main", inputs: { mode: "tick" } });
+const dispatchBody = (mode = "tick") => JSON.stringify({ ref: "main", inputs: { mode } });
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -74,12 +76,12 @@ const jobFor = trigger => ({
   requestMethod: 1, // POST
   requestTimeout: 30,
   schedule: { timezone: "Asia/Kolkata", expiresAt: 0, hours: [trigger.hour], minutes: [trigger.minute], mdays: [-1], months: [-1], wdays: [-1] },
-  extendedData: { headers: dispatchHeaders, body: dispatchBody },
+  extendedData: { headers: dispatchHeaders, body: dispatchBody(trigger.mode) },
   notification: { onFailure: true, onSuccess: false, onDisable: true },
 });
 
 // 1. Prove the GitHub token can trigger the workflow (a tick outside a slot window just exits).
-const check = await fetch(dispatchUrl, { method: "POST", headers: dispatchHeaders, body: dispatchBody });
+const check = await fetch(dispatchUrl, { method: "POST", headers: dispatchHeaders, body: dispatchBody() });
 if (check.status !== 204) {
   console.error(`GitHub rejected GH_DISPATCH_TOKEN (HTTP ${check.status}): ${(await check.text()).slice(0, 300)}`);
   console.error("It needs: Only select repositories → this repo, and Repository permissions → Actions: Read and write.");
