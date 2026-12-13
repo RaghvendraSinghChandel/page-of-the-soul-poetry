@@ -90,6 +90,28 @@ export async function toDevanagari({ gemini, post }) {
   const fields = [deva.title, ...(post.hook ? [deva.hook] : []), ...(post.bhavarth ? [deva.bhavarth] : []), ...(deva.poem || []), ...(post.story?.length ? deva.story || [] : [])];
   if ((post.story || []).length !== (post.story?.length ? (deva.story || []).length : 0)) throw new JobError(`Devanagari story has ${deva.story?.length} lines, expected ${post.story.length}`, { kind: "retryable" });
   if ((deva.poem || []).length !== post.poem.length) throw new JobError(`Devanagari poem has ${deva.poem?.length} lines, expected ${post.poem.length}`, { kind: "retryable" });
-  if (fields.some(f => !/[ऀ-ॿ]/.test(f || "") || /[A-Za-z]{2,}/.test(f || ""))) throw new JobError("Devanagari text still has Roman words", { kind: "retryable" });
+  // Gemini sometimes leaves a word or two in Roman (IT, PG, a brand name): send just those lines back once
+  // or twice to be rewritten fully in Devanagari before giving up.
+  const roman = f => /[A-Za-z]{2,}/.test(f || "");
+  for (let round = 0; round < 2 && fields.some(roman); round++) {
+    const fix = { title: roman(deva.title) ? [deva.title] : [], hook: roman(deva.hook) ? [deva.hook] : [], bhavarth: roman(deva.bhavarth) ? [deva.bhavarth] : [], story: deva.story || [], poem: deva.poem || [] };
+    const lines = [...fix.title, ...fix.hook, ...fix.bhavarth, ...fix.story, ...fix.poem].filter(roman);
+    const { lines: fixed = [] } = await gemini.json({
+      system: "Tum ek saavdhan Hindi lipyantaran (transliteration) sahayak ho.",
+      prompt: ["In lines mein jo bhi Roman/English akshar ya shabd bache hain unhe Devanagari mein likho (IT → आईटी, PG → पीजी, office → ऑफ़िस). Baaki line bilkul waisi hi rakho. Utni hi lines lautao, usi kram mein.", JSON.stringify({ lines }, null, 2)].join("\n"),
+      schema: { type: "object", properties: { lines: { type: "array", items: { type: "string" } } }, required: ["lines"] },
+      maxTokens: 1500,
+    });
+    if (fixed.length !== lines.length) continue;
+    const swap = new Map(lines.map((l, i) => [l, fixed[i]]));
+    const put = v => (swap.has(v) ? swap.get(v) : v);
+    deva.title = put(deva.title);
+    deva.hook = put(deva.hook);
+    deva.bhavarth = put(deva.bhavarth);
+    deva.story = (deva.story || []).map(put);
+    deva.poem = (deva.poem || []).map(put);
+    fields.splice(0, fields.length, deva.title, ...(post.hook ? [deva.hook] : []), ...(post.bhavarth ? [deva.bhavarth] : []), ...(deva.poem || []), ...(post.story?.length ? deva.story || [] : []));
+  }
+  if (fields.some(f => !/[ऀ-ॿ]/.test(f || "") || roman(f))) throw new JobError("Devanagari text still has Roman words", { kind: "retryable" });
   return deva;
 }
