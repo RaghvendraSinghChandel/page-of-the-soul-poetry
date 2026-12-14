@@ -1,0 +1,33 @@
+{
+  "id": "special-vo-pahli-mulakat",
+  "date": "2026-12-15",
+  "title": "Vo Pahli Mulakat",
+  "caption": "Kuch mulakatein bas kuch minton ki hoti hain, par unki yaad poori umr saath chalti hai. ☔ Woh aadhi jhuki chhatri, woh anjaani muskaan, aaj bhi har baarish mein laut aati hai. 🌧️ Aapki pahli mulakat kahan hui thi, aur kya woh aaj bhi yaad hai? 💭\n\nMool rachna — page_of_the__soul\n\n#pahlimulakat #yaadein #baarish #hindipoetry #dilkibaat",
+  "audioName": "Mool dhun — page_of_the__soul",
+  "poem": [
+    "Vo pahli mulakat aaj bhi yaad hai,",
+    "Baarish mein bheegi woh bus stop ki shaam.",
+    "Tumne chhatri aadhi meri taraf jhuka di thi,",
+    "Aur khud aadhe bheeg gaye the chupchaap.",
+    "Na naam poocha, na koi pata maanga,",
+    "Bas ek muskaan de kar agli bus mein chadh gaye.",
+    "Saal guzar gaye, shehar badal gaye,",
+    "Par har baarish mein woh chhatri yaad aati hai.",
+    "Kuch log bas ek pal ke liye aate hain,",
+    "Aur poori umr ka mausam badal jaate hain."
+  ],
+  "topic": "Pahli mulakat ki yaad: baarish, bus stop aur aadhi jhuki chhatri",
+  "category": "love",
+  "mood": "pyaar",
+  "hashtags": [
+    "#pahlimulakat",
+    "#yaadein",
+    "#baarish",
+    "#hindipoetry",
+    "#dilkibaat"
+  ],
+  "music": {
+    "title": "Mool dhun — page_of_the__soul",
+    "source": "generated (src/bed.js)"
+  }
+}
